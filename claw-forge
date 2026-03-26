@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/common.sh"
+
+# ── Defaults ───────────────────────────────────────────────────────────────────
+GATEWAY_ID=215;   NODE_ID=220
+GATEWAY_CORES=2;  GATEWAY_RAM=2048;  GATEWAY_DISK=20
+NODE_CORES=4;     NODE_RAM=4096;     NODE_DISK=40
+GATEWAY_PORT=18789
+DISPLAY_NAME="openclaw-agents"
+OPENCLAW_VERSION="2026.3.24"
+TOKEN=""
+RESUME=0;  RESET=0;  DRY_RUN=0;  ONLY_PHASE=""
+GATEWAY_IP="";  NODE_IP=""
+
+usage() {
+  cat <<EOF
+Usage: claw-forge [OPTIONS]
+
+Required:
+  --gateway-ip <CIDR>         e.g. 192.168.0.215/24
+  --node-ip <CIDR>            e.g. 192.168.0.220/24
+
+VM Identity:
+  --gateway-id <id>           (default: 215)
+  --node-id <id>              (default: 220)
+
+VM Specs:
+  --gateway-cores <n>         (default: 2)
+  --gateway-ram <mb>          (default: 2048)
+  --gateway-disk <gb>         (default: 20)
+  --node-cores <n>            (default: 4)
+  --node-ram <mb>             (default: 4096)
+  --node-disk <gb>            (default: 40)
+
+OpenClaw:
+  --gateway-port <port>       (default: 18789)
+  --display-name <name>       (default: openclaw-agents)
+  --token <hex>               (default: auto-generated)
+  --openclaw-version <ver>    (default: 2026.3.24)
+
+Execution:
+  --phase <n>                 Run only phase N (1-5)
+  --resume                    Skip completed phases
+  --reset                     Clear state and start over
+  --dry-run                   Print actions, make no changes
+  -h, --help                  Show this help
+EOF
+  exit 0
+}
+
+# ── Arg parsing ────────────────────────────────────────────────────────────────
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --gateway-ip)      GATEWAY_IP=$2;       shift 2 ;;
+    --node-ip)         NODE_IP=$2;          shift 2 ;;
+    --gateway-id)      GATEWAY_ID=$2;       shift 2 ;;
+    --node-id)         NODE_ID=$2;          shift 2 ;;
+    --gateway-cores)   GATEWAY_CORES=$2;    shift 2 ;;
+    --gateway-ram)     GATEWAY_RAM=$2;      shift 2 ;;
+    --gateway-disk)    GATEWAY_DISK=$2;     shift 2 ;;
+    --node-cores)      NODE_CORES=$2;       shift 2 ;;
+    --node-ram)        NODE_RAM=$2;         shift 2 ;;
+    --node-disk)       NODE_DISK=$2;        shift 2 ;;
+    --gateway-port)    GATEWAY_PORT=$2;     shift 2 ;;
+    --display-name)    DISPLAY_NAME=$2;     shift 2 ;;
+    --token)           TOKEN=$2;            shift 2 ;;
+    --openclaw-version) OPENCLAW_VERSION=$2; shift 2 ;;
+    --phase)           ONLY_PHASE=$2;       shift 2 ;;
+    --resume)          RESUME=1;            shift ;;
+    --reset)           RESET=1;             shift ;;
+    --dry-run)         DRY_RUN=1;           shift ;;
+    -h|--help)         usage ;;
+    *) die "Unknown flag: $1" ;;
+  esac
+done
+
+[[ $RESET -eq 1 ]] && { rm -f "$STATE_FILE"; ok "State cleared."; }
+[[ -z "$GATEWAY_IP" ]] && die "--gateway-ip is required"
+[[ -z "$NODE_IP" ]]    && die "--node-ip is required"
+[[ $EUID -ne 0 ]]      && die "Run as root on the Proxmox host"
+command -v qm &>/dev/null || die "'qm' not found — run this on a Proxmox host"
+
+# Strip CIDR to get plain IPs for SSH
+GATEWAY_HOST="${GATEWAY_IP%%/*}"
+NODE_HOST="${NODE_IP%%/*}"
+
+export GATEWAY_ID NODE_ID GATEWAY_IP NODE_IP GATEWAY_HOST NODE_HOST
+export GATEWAY_CORES GATEWAY_RAM GATEWAY_DISK NODE_CORES NODE_RAM NODE_DISK
+export GATEWAY_PORT DISPLAY_NAME OPENCLAW_VERSION TOKEN DRY_RUN
+
+# ── Generate TOKEN early so all phases use consistent value ───────────────────
+if [[ -z "$TOKEN" ]]; then
+  TOKEN=$(openssl rand -hex 32)
+fi
+state_set "TOKEN" "$TOKEN"
+export TOKEN
+
+run_phase() {
+  local n=$1 name=$2 file=$3
+  [[ -n "$ONLY_PHASE" && "$ONLY_PHASE" != "$n" ]] && return
+  if [[ $RESUME -eq 1 ]] && phase_is_done "$n"; then
+    log "Phase ${n} already done — skipping (--resume)"
+    return
+  fi
+  phase "$n" "$name"
+  source "${SCRIPT_DIR}/${file}"
+  phase_done "$n"
+  ok "Phase ${n} complete."
+}
+
+run_phase 1 "Create VMs"           lib/phase1-create-vms.sh
+run_phase 2 "Bootstrap Gateway"    lib/phase2-gateway.sh
+run_phase 3 "Bootstrap Node"       lib/phase3-node.sh
+run_phase 4 "Pair Node to Gateway" lib/phase4-pair.sh
+run_phase 5 "Harden"               lib/phase5-harden.sh

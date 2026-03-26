@@ -30,12 +30,18 @@ with open(path, 'w') as f:
 print('Gateway openclaw.json updated')
 PYEOF
 
+ssh_cmd "$GATEWAY_HOST" bash << REMOTE
+set -euo pipefail
+printf 'OPENCLAW_GATEWAY_TOKEN=%s\n' '${FINAL_TOKEN}' > /etc/openclaw/gateway.env
+chmod 600 /etc/openclaw/gateway.env
+echo "Gateway env file updated"
+REMOTE
+
 log "Updating node service token..."
 ssh_cmd "$NODE_HOST" bash << REMOTE
 set -euo pipefail
-sed -i "s|OPENCLAW_GATEWAY_TOKEN=.*|OPENCLAW_GATEWAY_TOKEN=${FINAL_TOKEN}|" \
-  /etc/systemd/system/openclaw-node.service
-systemctl daemon-reload
+printf 'OPENCLAW_GATEWAY_TOKEN=%s\n' '${FINAL_TOKEN}' > /etc/openclaw/node.env
+chmod 600 /etc/openclaw/node.env
 echo "Node service token updated"
 REMOTE
 

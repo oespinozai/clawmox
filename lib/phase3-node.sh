@@ -79,6 +79,11 @@ OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1 OPENCLAW_GATEWAY_TOKEN=${TOKEN} \
   || { echo "ERROR: device.json not generated — identity init failed" >&2; exit 1; }
 echo "Identity generated ok"
 
+echo "==> token env file"
+mkdir -p /etc/openclaw
+printf 'OPENCLAW_GATEWAY_TOKEN=%s\n' "${TOKEN}" > /etc/openclaw/node.env
+chmod 600 /etc/openclaw/node.env
+
 echo "==> systemd service (disabled until paired)"
 cat > /etc/systemd/system/openclaw-node.service << UNIT
 [Unit]
@@ -89,11 +94,15 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
+EnvironmentFile=/etc/openclaw/node.env
 Environment=OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1
-Environment=OPENCLAW_GATEWAY_TOKEN=${TOKEN}
 ExecStart=/usr/local/bin/openclaw node run --host ${GATEWAY_TS_IP} --port ${GATEWAY_PORT} --display-name "${DISPLAY_NAME}"
 Restart=on-failure
 RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/root/.openclaw /tmp
 
 [Install]
 WantedBy=multi-user.target
@@ -106,7 +115,7 @@ REMOTE
 
 # ── Tailscale auth ─────────────────────────────────────────────────────────────
 log "Starting Tailscale on node..."
-ssh_cmd "$NODE_HOST" tailscale up --ssh --accept-dns=false 2>&1 | grep -E 'https://|already authenticated' || true
+ssh_cmd "$NODE_HOST" tailscale up --ssh --accept-dns=false --advertise-tags=tag:server 2>&1 | grep -E 'https://|already authenticated' || true
 
 echo ""
 warn "═══════════════════════════════════════════════════════════════"

@@ -68,6 +68,11 @@ JSON
 echo '{}' > /root/.openclaw/devices/paired.json
 echo '{}' > /root/.openclaw/devices/pending.json
 
+echo "==> token env file"
+mkdir -p /etc/openclaw
+printf 'OPENCLAW_GATEWAY_TOKEN=%s\n' "${TOKEN}" > /etc/openclaw/gateway.env
+chmod 600 /etc/openclaw/gateway.env
+
 echo "==> systemd service"
 cat > /etc/systemd/system/openclaw-gateway.service << UNIT
 [Unit]
@@ -78,10 +83,15 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
+EnvironmentFile=/etc/openclaw/gateway.env
 Environment=OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1
 ExecStart=/usr/local/bin/openclaw gateway --port ${GATEWAY_PORT}
 Restart=on-failure
 RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/root/.openclaw /tmp
 
 [Install]
 WantedBy=multi-user.target
@@ -98,7 +108,7 @@ REMOTE
 
 # ── Tailscale auth ─────────────────────────────────────────────────────────────
 log "Starting Tailscale on gateway..."
-ssh_cmd "$GATEWAY_HOST" tailscale up --ssh --accept-dns=false 2>&1 | grep -E 'https://|already authenticated' || true
+ssh_cmd "$GATEWAY_HOST" tailscale up --ssh --accept-dns=false --advertise-tags=tag:server 2>&1 | grep -E 'https://|already authenticated' || true
 
 echo ""
 warn "═══════════════════════════════════════════════════════════════"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Shared helpers for claw-forge
 
-STATE_FILE=".claw-forge-state"
+# Anchored to script directory by claw-forge before sourcing this file
+STATE_FILE="${STATE_FILE:-.claw-forge-state}"
 
 # ── Colours ────────────────────────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
@@ -15,11 +16,11 @@ phase() { echo -e "\n${BOLD}━━━ Phase $1: $2 ━━━${RESET}\n"; }
 
 # ── State file ─────────────────────────────────────────────────────────────────
 state_set() { local key=$1 val=$2
-  if grep -q "^${key}=" "$STATE_FILE" 2>/dev/null; then
-    sed -i "s|^${key}=.*|${key}=${val}|" "$STATE_FILE"
-  else
-    echo "${key}=${val}" >> "$STATE_FILE"
-  fi
+  # Delete existing line, then append — avoids sed metacharacter issues
+  local tmp
+  tmp=$(grep -v "^${key}=" "$STATE_FILE" 2>/dev/null || true)
+  printf '%s\n' "$tmp" > "$STATE_FILE" 2>/dev/null || true
+  printf '%s=%s\n' "$key" "$val" >> "$STATE_FILE"
 }
 
 state_get() { local key=$1

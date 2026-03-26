@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export STATE_FILE="${SCRIPT_DIR}/.claw-forge-state"
 source "${SCRIPT_DIR}/lib/common.sh"
 
 # ── Defaults ───────────────────────────────────────────────────────────────────
@@ -53,29 +54,37 @@ EOF
 # ── Arg parsing ────────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --gateway-ip)      GATEWAY_IP=$2;       shift 2 ;;
-    --node-ip)         NODE_IP=$2;          shift 2 ;;
-    --gateway-id)      GATEWAY_ID=$2;       shift 2 ;;
-    --node-id)         NODE_ID=$2;          shift 2 ;;
-    --gateway-cores)   GATEWAY_CORES=$2;    shift 2 ;;
-    --gateway-ram)     GATEWAY_RAM=$2;      shift 2 ;;
-    --gateway-disk)    GATEWAY_DISK=$2;     shift 2 ;;
-    --node-cores)      NODE_CORES=$2;       shift 2 ;;
-    --node-ram)        NODE_RAM=$2;         shift 2 ;;
-    --node-disk)       NODE_DISK=$2;        shift 2 ;;
-    --gateway-port)    GATEWAY_PORT=$2;     shift 2 ;;
-    --display-name)    DISPLAY_NAME=$2;     shift 2 ;;
-    --token)           TOKEN=$2;            shift 2 ;;
+    --gateway-ip|--node-ip|--gateway-id|--node-id|--gateway-cores|--gateway-ram|\
+    --gateway-disk|--node-cores|--node-ram|--node-disk|--gateway-port|\
+    --display-name|--token|--openclaw-version|--phase)
+      [[ $# -lt 2 || "$2" == --* ]] && die "$1 requires a value"
+      ;;
+  esac
+  case $1 in
+    --gateway-ip)      GATEWAY_IP=$2;        shift 2 ;;
+    --node-ip)         NODE_IP=$2;           shift 2 ;;
+    --gateway-id)      GATEWAY_ID=$2;        shift 2 ;;
+    --node-id)         NODE_ID=$2;           shift 2 ;;
+    --gateway-cores)   GATEWAY_CORES=$2;     shift 2 ;;
+    --gateway-ram)     GATEWAY_RAM=$2;       shift 2 ;;
+    --gateway-disk)    GATEWAY_DISK=$2;      shift 2 ;;
+    --node-cores)      NODE_CORES=$2;        shift 2 ;;
+    --node-ram)        NODE_RAM=$2;          shift 2 ;;
+    --node-disk)       NODE_DISK=$2;         shift 2 ;;
+    --gateway-port)    GATEWAY_PORT=$2;      shift 2 ;;
+    --display-name)    DISPLAY_NAME=$2;      shift 2 ;;
+    --token)           TOKEN=$2;             shift 2 ;;
     --openclaw-version) OPENCLAW_VERSION=$2; shift 2 ;;
-    --phase)           ONLY_PHASE=$2;       shift 2 ;;
-    --resume)          RESUME=1;            shift ;;
-    --reset)           RESET=1;             shift ;;
-    --dry-run)         DRY_RUN=1;           shift ;;
+    --phase)           ONLY_PHASE=$2;        shift 2 ;;
+    --resume)          RESUME=1;             shift ;;
+    --reset)           RESET=1;              shift ;;
+    --dry-run)         DRY_RUN=1;            shift ;;
     -h|--help)         usage ;;
     *) die "Unknown flag: $1" ;;
   esac
 done
 
+[[ -n "$ONLY_PHASE" ]] && [[ ! "$ONLY_PHASE" =~ ^[1-5]$ ]] && die "--phase must be 1-5"
 [[ $RESET -eq 1 ]] && { rm -f "$STATE_FILE"; ok "State cleared."; }
 [[ -z "$GATEWAY_IP" ]] && die "--gateway-ip is required"
 [[ -z "$NODE_IP" ]]    && die "--node-ip is required"
